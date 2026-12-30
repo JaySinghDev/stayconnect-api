@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StayConnect Dashboard</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#f6f6f5, #111111);
+    --surface: light-dark(#ffffff, #191919);
+    --text: light-dark(#191919, #efefef);
+    --muted: light-dark(#666666, #9c9c9c);
+    --line: light-dark(#e4e4e2, #303030);
+    --series: light-dark(#257de0, #338ced);
+    --button: #1b64be;
+    --error: light-dark(#b42324, #ff8f8f);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1160px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 16px; margin: 0; }
+  .updated { color: var(--muted); font-size: 13px; margin-right: auto; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+  .grid { display: grid; gap: 16px; margin-bottom: 16px; }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile span { color: var(--muted); font-size: 13px; }
+  .tile strong { display: block; font-size: 32px; line-height: 1.2; font-weight: 600; }
+  button, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 7px; padding: 7px 12px; background: var(--surface); }
+  button { cursor: pointer; }
+  button.primary { background: var(--button); border-color: var(--button); color: #fff; }
+  button:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+  .bar { display: grid; grid-template-columns: minmax(80px, 34%) 1fr; gap: 12px; align-items: center; padding: 5px 0; }
+  .bar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .bar .track { display: flex; align-items: center; gap: 8px; border-left: 1px solid var(--line); }
+  .bar .fill { height: 16px; background: var(--series); border-radius: 0 4px 4px 0; }
+  .bar .count { font-size: 13px; font-variant-numeric: tabular-nums; }
+  .bars { margin-top: 12px; }
+  .table-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .table-head input { width: 240px; max-width: 100%; }
+  .customers { display: flex; gap: 20px; margin-bottom: 16px; }
+  .picker { flex: 0 0 260px; min-width: 0; border-right: 1px solid var(--line); padding-right: 16px; }
+  .picker input { width: 100%; margin: 10px 0; }
+  .options { overflow: auto; max-height: 420px; padding: 2px; }
+  .options button { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; border-color: transparent; }
+  .options button:hover { border-color: var(--line); }
+  .options button[aria-pressed="true"] { background: var(--button); color: #fff; }
+  .options .name { overflow-wrap: anywhere; }
+  .options .count { font-variant-numeric: tabular-nums; }
+  .detail { flex: 1; min-width: 0; }
+  .note { color: var(--muted); font-size: 13px; }
+  .scroll { overflow: auto; max-height: 460px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td.wrap { white-space: normal; min-width: 140px; overflow-wrap: anywhere; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; position: sticky; top: 0; background: var(--surface); }
+  .empty { color: var(--muted); padding: 14px 0; margin: 0; }
+  .error { color: var(--error); margin: 0 0 14px; }
+  #login { max-width: 340px; margin: 12vh auto 0; }
+  #login h1 { margin-bottom: 14px; }
+  #login label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+  #login input { display: block; width: 100%; margin-top: 4px; color: var(--text); }
+  #login button { width: 100%; }
+  /* Managers and customers see only their own records, so overall totals and charts do not apply. */
+  [data-role="ADMIN"] .superadmin-only, [data-role="USER"] .superadmin-only, [data-role="USER"] .staff-only { display: none; }
+  @media (max-width: 720px) {
+    .charts { grid-template-columns: minmax(0, 1fr); }
+    .customers { flex-direction: column; }
+    .picker { flex: none; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 12px; }
+    .options { max-height: 230px; }
+    .tiles { gap: 8px; }
+    .tile { padding: 12px; }
+    .tile strong { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <form id="login" class="card" hidden>
+    <h1>StayConnect</h1>
+    <p class="error" id="login-error" role="alert" hidden></p>
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="primary">Log in</button>
+  </form>
+
+  <div id="dashboard" hidden>
+    <header>
+      <h1>StayConnect</h1>
+      <span id="role"></span>
+      <span class="updated" id="updated"></span>
+      <button id="refresh">Refresh</button>
+      <button id="logout">Log out</button>
+    </header>
+    <p class="error" id="load-error" role="alert" hidden></p>
+
+    <section class="grid tiles staff-only" aria-label="Totals">
+      <div class="card tile superadmin-only"><span>Active hotels</span><strong id="hotel-total">–</strong></div>
+      <div class="card tile"><span>Active customers</span><strong id="customer-total">–</strong></div>
+      <div class="card tile superadmin-only"><span>Hotel types</span><strong id="type-total">–</strong></div>
+    </section>
+
+    <section class="card customers">
+      <div class="picker superadmin-only">
+        <h2>Customers by hotel</h2>
+        <input type="search" id="picker-search" placeholder="Find a hotel" aria-label="Find a hotel">
+        <div class="options" id="hotel-picker" role="group" aria-label="Choose a hotel"></div>
+      </div>
+      <div class="detail">
+        <div class="table-head">
+          <div><h2 id="customer-title">Customers</h2><span class="note" id="customer-note"></span></div>
+          <input class="staff-only" type="search" id="customer-search" placeholder="Search customers" aria-label="Search customers">
+        </div>
+        <div class="scroll" id="customer-table"></div>
+      </div>
+    </section>
+
+    <section class="grid charts superadmin-only">
+      <div class="card"><h2>Hotels by type</h2><div class="bars" id="type-bars"></div></div>
+      <div class="card"><h2 id="customer-bars-title">Hotels with most customers</h2><div class="bars" id="customer-bars"></div></div>
+    </section>
+
+    <section class="card grid">
+      <div class="table-head"><h2 id="hotel-title">Hotels</h2><input class="superadmin-only" type="search" id="hotel-search" placeholder="Search hotels" aria-label="Search hotels"></div>
+      <div class="scroll" id="hotel-table"></div>
+    </section>
+
+  </div>
+</main>
+
+<script>
+  // Relative, so it works under any context path.
+  const API = 'api/v1/';
+  const TOKEN_KEY = 'stayconnect-token';
+  const ROLE_KEY = 'stayconnect-role';
+  const ROLES = {
+    SUPERADMIN: { label: 'Super admin', hotels: 'Hotels', customers: 'Customers' },
+    ADMIN: { label: 'Hotel manager', hotels: 'My hotel', customers: 'My customers' },
+    USER: { label: 'Customer', hotels: 'My hotel', customers: 'My details' }
+  };
+  const MAX_BARS = 10;
+  const $ = id => document.getElementById(id);
+  const ALL = 'all';
+  let hotels = [], customers = [];
+  // ALL, a hotel id, or null for customers without a hotel.
+  let selectedHotel = ALL;
+
+  class LoginRequired extends Error {}
+
+  // All data is added with textContent, so stored values can never run as HTML.
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function showError(id, message) {
+    $(id).textContent = message;
+    $(id).hidden = !message;
+  }
+
+  function showLogin(message = '') {
+    sessionStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(ROLE_KEY);
+    $('hotel-search').value = $('customer-search').value = $('picker-search').value = '';
+    hotels = []; customers = []; selectedHotel = ALL;
+    ['hotel-picker', 'hotel-table', 'customer-table', 'type-bars', 'customer-bars'].forEach(id => $(id).replaceChildren());
+    $('dashboard').hidden = true;
+    $('login').hidden = false;
+    showError('login-error', message);
+  }
+
+  async function request(path, options = {}) {
+    let response;
+    try {
+      response = await fetch(API + path, options);
+    } catch {
+      throw new Error('Cannot reach the server. Check that the app is running.');
+    }
+    const body = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message = body?.message ?? `Request failed (${response.status})`;
+      throw response.status === 401 ? new LoginRequired(message) : new Error(message);
+    }
+    return body.data;
+  }
+
+  const load = path => request(path, { headers: { Authorization: 'Bearer ' + sessionStorage.getItem(TOKEN_KEY) } });
+
+  async function loadAll(path) {
+    const rows = [];
+    for (let page = 0, pages = 1; page < pages; page++) {
+      const data = await load(`${path}?page=${page}&size=500&sort=id`);
+      rows.push(...data.content);
+      pages = data.page.totalPages;
+    }
+    return rows;
+  }
+
+  function hotelName(id) {
+    if (id == null) return 'No hotel';
+    return hotels.find(hotel => hotel.id === id)?.hotelName ?? `Hotel #${id} (not active)`;
+  }
+
+  /** Counts rows by key, largest first. Keys keep same-named hotels apart. */
+  function countBy(rows, key, label) {
+    const groups = new Map();
+    for (const row of rows) {
+      const group = groups.get(key(row)) ?? { name: label(row), count: 0 };
+      group.count++;
+      groups.set(key(row), group);
+    }
+    return [...groups.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }
+
+  function drawBars(id, groups, emptyText) {
+    if (!groups.length) return $(id).replaceChildren(element('p', 'empty', emptyText));
+    const max = groups[0].count;
+    $(id).replaceChildren(...groups.slice(0, MAX_BARS).map(({ name, count }) => {
+      const row = element('div', 'bar');
+      row.title = `${name}: ${count}`;
+      const track = element('div', 'track');
+      const fill = element('div', 'fill');
+      fill.style.width = `calc((100% - 48px) * ${count / max})`;
+      track.append(fill, element('span', 'count', count.toLocaleString()));
+      row.append(element('span', 'name', name), track);
+      return row;
+    }));
+  }
+
+  function drawTable(id, columns, rows, searchId, emptyText) {
+    const query = $(searchId).value.trim().toLowerCase();
+    const cells = rows.map(row => columns.map(column => String(column.value(row) ?? '–')));
+    const visible = cells.filter(values => values.join(' ').toLowerCase().includes(query));
+    if (!visible.length) {
+      return $(id).replaceChildren(element('p', 'empty', rows.length ? 'No matches.' : emptyText));
+    }
+    const table = element('table'), head = element('thead'), body = element('tbody'), headRow = element('tr');
+    headRow.append(...columns.map(column => {
+      const th = element('th', '', column.title);
+      th.scope = 'col';
+      return th;
+    }));
+    head.append(headRow);
+    body.append(...visible.map(values => {
+      const tr = element('tr');
+      tr.append(...values.map((value, i) => element('td', columns[i].wrap ? 'wrap' : '', value)));
+      return tr;
+    }));
+    table.append(head, body);
+    $(id).replaceChildren(table);
+  }
+
+  const date = value => new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  // A plain date: UTC on both sides stops the time zone from shifting it by a day.
+  const birthDate = value => value && new Date(value).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' });
+  const added = { title: 'Added', value: row => date(row.createdAt) };
+  const updated = { title: 'Updated', value: row => date(row.updatedAt) };
+
+  const drawHotels = () => drawTable('hotel-table', [
+    { title: 'ID', value: hotel => hotel.id },
+    { title: 'Name', value: hotel => hotel.hotelName, wrap: true },
+    { title: 'Type', value: hotel => hotel.hotelType },
+    // A customer can only see themselves, so a count would be wrong.
+    ...sessionStorage.getItem(ROLE_KEY) === 'USER' ? [] : [{ title: 'Customers', value: hotel => customers.filter(customer => customer.hotelId === hotel.id).length }],
+    added, updated
+  ], hotels, 'hotel-search', 'No active hotels yet.');
+
+  const isSuperadmin = () => sessionStorage.getItem(ROLE_KEY) === 'SUPERADMIN';
+
+  /** Every active hotel, including empty ones, then customers with a deleted hotel or none. */
+  function hotelOptions() {
+    const counts = new Map();
+    customers.forEach(({ hotelId }) => counts.set(hotelId, (counts.get(hotelId) ?? 0) + 1));
+    const active = new Set(hotels.map(hotel => hotel.id));
+    const ids = [
+      ...[...hotels].sort((a, b) => a.hotelName.localeCompare(b.hotelName)).map(hotel => hotel.id),
+      ...[...counts.keys()].filter(id => id != null && !active.has(id)).sort((a, b) => a - b),
+      ...counts.has(null) ? [null] : []
+    ];
+    return [
+      { id: ALL, name: 'All hotels', count: customers.length },
+      ...ids.map(id => ({ id, name: hotelName(id), count: counts.get(id) ?? 0 }))
+    ];
+  }
+
+  function drawPicker() {
+    if (!isSuperadmin()) return;
+    const query = $('picker-search').value.trim().toLowerCase();
+    const visible = hotelOptions().filter(option => option.id === ALL || option.name.toLowerCase().includes(query));
+    $('hotel-picker').replaceChildren(...visible.map(({ id, name, count }) => {
+      const button = element('button');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', id === selectedHotel);
+      button.append(element('span', 'name', name), element('span', 'count', count.toLocaleString()));
+      button.addEventListener('click', () => {
+        selectedHotel = id;
+        // Only the pressed state changes, so keyboard focus stays on this button.
+        for (const other of $('hotel-picker').children) other.setAttribute('aria-pressed', other === button);
+        drawCustomers();
+      });
+      return button;
+    }));
+    if (visible.length === 1 && query) $('hotel-picker').append(element('p', 'empty', 'No matching hotels.'));
+  }
+
+  function drawCustomers() {
+    const oneHotel = isSuperadmin() && selectedHotel !== ALL;
+    const rows = oneHotel ? customers.filter(customer => customer.hotelId === selectedHotel) : customers;
+    if (isSuperadmin()) {
+      const type = hotels.find(hotel => hotel.id === selectedHotel)?.hotelType;
+      const count = `${rows.length.toLocaleString()} ${rows.length === 1 ? 'customer' : 'customers'}`;
+      $('customer-title').textContent = oneHotel ? hotelName(selectedHotel) : 'All hotels';
+      $('customer-note').textContent = type ? `${type} · ${count}` : count;
+    } else {
+      $('customer-note').textContent = '';
+    }
+    drawTable('customer-table', [
+      { title: 'ID', value: customer => customer.id },
+      { title: 'Name', value: customer => `${customer.firstName} ${customer.lastName}`, wrap: true },
+      { title: 'Email', value: customer => customer.email },
+      { title: 'Date of birth', value: customer => birthDate(customer.dateOfBirth) },
+      { title: 'Phone', value: customer => customer.phone },
+      { title: 'Address', value: customer => customer.address, wrap: true },
+      ...oneHotel ? [] : [{ title: 'Hotel', value: customer => hotelName(customer.hotelId), wrap: true }],
+      added, updated
+    ], rows, 'customer-search', oneHotel ? 'This hotel has no active customers.' : 'No active customers yet.');
+  }
+
+  /** Only changes the layout; the API decides what each role can read. */
+  function showRole() {
+    const role = sessionStorage.getItem(ROLE_KEY);
+    $('dashboard').dataset.role = role;
+    $('role').textContent = ROLES[role].label;
+    $('hotel-title').textContent = ROLES[role].hotels;
+    $('customer-title').textContent = ROLES[role].customers;
+  }
+
+  async function refresh() {
+    showRole();
+    $('refresh').disabled = true;
+    showError('load-error', '');
+    try {
+      const [hotelRows, customerRows, types] =
+        await Promise.all([loadAll('hotels'), loadAll('customers'), load('hotel-types')]);
+      hotels = hotelRows;
+      customers = customerRows;
+      $('hotel-total').textContent = hotels.length.toLocaleString();
+      $('customer-total').textContent = customers.length.toLocaleString();
+      $('type-total').textContent = types.length.toLocaleString();
+      drawBars('type-bars', countBy(hotels, h => h.hotelTypeId, h => h.hotelType), 'No active hotels yet.');
+      const byHotel = countBy(customers, c => c.hotelId, c => hotelName(c.hotelId));
+      $('customer-bars-title').textContent =
+        byHotel.length > MAX_BARS ? `Hotels with most customers (top ${MAX_BARS})` : 'Hotels with most customers';
+      drawBars('customer-bars', byHotel, 'No active customers yet.');
+      if (!hotelOptions().some(option => option.id === selectedHotel)) selectedHotel = ALL;
+      drawHotels();
+      drawPicker();
+      drawCustomers();
+      $('updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+      $('login').hidden = true;
+      $('dashboard').hidden = false;
+    } catch (error) {
+      if (error instanceof LoginRequired) return showLogin('Your session has expired. Please log in again.');
+      $('login').hidden = true;
+      $('dashboard').hidden = false;
+      showError('load-error', error.message);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('login').addEventListener('submit', async event => {
+    event.preventDefault();
+    const form = event.target, button = form.querySelector('button');
+    button.disabled = true;
+    try {
+      const { accessToken, role } = await request('auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(Object.fromEntries(new FormData(form)))
+      });
+      sessionStorage.setItem(TOKEN_KEY, accessToken);
+      sessionStorage.setItem(ROLE_KEY, role);
+      form.reset();
+      showError('login-error', '');
+      await refresh();
+    } catch (error) {
+      showError('login-error', error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $('refresh').addEventListener('click', refresh);
+  $('logout').addEventListener('click', () => showLogin());
+  $('hotel-search').addEventListener('input', drawHotels);
+  $('picker-search').addEventListener('input', drawPicker);
+  $('customer-search').addEventListener('input', drawCustomers);
+
+  sessionStorage.getItem(TOKEN_KEY) && ROLES[sessionStorage.getItem(ROLE_KEY)] ? refresh() : showLogin();
+</script>
+</body>
+</html>
